@@ -18,7 +18,7 @@ concurrency:
 jobs:
   release-tooling:
     name: Exact-SHA source release tooling
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # pinned: ubuntu-latest moved to 26.04, which Playwright 1.60 does not support
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,7 +50,7 @@ jobs:
 
   build-and-test:
     name: Build and test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # pinned: ubuntu-latest moved to 26.04, which Playwright 1.60 does not support
     env:
       DATABASE_URL: postgresql://trace:trace@localhost:5432/trace_test
       REDIS_URL: redis://localhost:6379
@@ -140,7 +140,7 @@ jobs:
 
   container-build:
     name: Build and start deployment images
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # pinned: ubuntu-latest moved to 26.04, which Playwright 1.60 does not support
     permissions:
       contents: read
     steps:
