@@ -23,7 +23,7 @@ permissions:
 jobs:
   publish:
     name: Build and publish immutable images
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # pinned: ubuntu-latest moved to 26.04, which Playwright 1.60 does not support
     permissions:
       contents: read
       packages: write
