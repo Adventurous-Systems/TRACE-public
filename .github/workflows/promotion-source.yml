@@ -12,7 +12,7 @@ permissions:
 jobs:
   staging-only:
     name: Promotion source
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # pinned: ubuntu-latest moved to 26.04, which Playwright 1.60 does not support
     steps:
       - name: Require staging as the PR head
         env:
