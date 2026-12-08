@@ -133,6 +133,7 @@ packages/api/src/modules/auth/login-backoff.ts
 packages/api/src/modules/blockchain/blockchain.routes.ts
 packages/api/src/modules/feedback/feedback.routes.ts
 packages/api/src/modules/feedback/feedback.service.ts
+packages/api/src/modules/feedback/feedback.test.ts
 packages/api/src/modules/health/health.routes.ts
 packages/api/src/modules/health/health.test.ts
 packages/api/src/modules/marketplace/marketplace.routes.ts
@@ -414,6 +415,8 @@ packages/web/src/lib/passport-link.test.ts
 packages/web/src/lib/passport-link.ts
 packages/web/src/lib/register-wizard.test.ts
 packages/web/src/lib/register-wizard.ts
+packages/web/src/lib/safe-href.test.ts
+packages/web/src/lib/safe-href.ts
 packages/web/src/lib/session.test.ts
 packages/web/src/lib/session.tsx
 packages/web/src/lib/trust-mode.test.ts
