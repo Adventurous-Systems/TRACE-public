@@ -237,6 +237,12 @@ mv -f "$candidate_tmp" "$candidate_env"
 
 # --- Preflight, back up, migrate, verify catalogue integrity ---------------
 "$PREFLIGHT" "$candidate_env"
+# Nothing runs the ops image between jobs, so the host's nightly `docker image
+# prune -a` deleted it a day after each deploy, and the nightly top-up failed.
+# A container that is never started keeps it, one per slot (rollback included).
+ops_keep="$candidate_project-ops-keep"
+"$DOCKER_BIN" rm -f "$ops_keep" >/dev/null 2>&1 || true
+"$DOCKER_BIN" create --name "$ops_keep" --network none "$(value "$receipt" TRACE_OPS_IMAGE)" true >/dev/null
 # A dump of the live database before any migration touches it, validated with
 # pg_restore --list and kept 14 days (ops/backup_db.sh).
 if ! TRACE_BACKUP_RETENTION_DAYS=14 "$BACKUP_DB" "$DATA_COMPOSE_FILE" "$DATA_ENV_FILE" "$PREDEPLOY_BACKUP_DIR"; then

@@ -264,6 +264,11 @@ grep -q "^backup-db $config3/compose.demo-data.yml $tmpdir/data.env $tmpdir/back
 grep -q '^run-ops .* demo-verify --env demo$' "$calls_log" || fail_message 'expected a demo-verify call'
 grep -q "^switch-nginx $config3/nginx/active.conf $config3/nginx/blue.conf $config3/active.env $config3/blue-$code_sha.env\$" "$calls_log" \
   || fail_message 'expected switch-nginx with the blue candidate pair'
+grep -q "^docker create --name trace-demo-blue-ops-keep --network none trace-demo-ops:$code_sha true\$" "$calls_log" \
+  || fail_message 'expected a stopped container to keep the ops image'
+[[ "$(grep -n '^docker rm -f trace-demo-blue-ops-keep$' "$calls_log" | cut -d: -f1)" -lt "$(grep -n '^docker create' "$calls_log" | cut -d: -f1)" ]] \
+  || fail_message "the slot's previous ops-keep container must be removed first"
+grep -q 'trace-demo-green-ops-keep' "$calls_log" && fail_message "the live slot's ops-keep container must be left alone"
 grep -q '^prune-releases $' "$calls_log" || fail_message 'expected prune-releases to run after a successful deploy'
 [[ "$(readlink -f "$config3/active.env")" == "$config3/blue-$code_sha.env" ]] \
   || fail_message 'active.env must point at the new blue candidate after switching'
