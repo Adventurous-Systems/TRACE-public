@@ -14,6 +14,8 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { LoadFailure } from '@/components/ui/load-state';
+import { getErrorMessage } from '@/lib/api-errors';
 import { CountUp } from '@/components/ui/count-up';
 import { Logo } from '@/components/ui/Logo';
 import { DemoGuide } from '@/components/DemoGuide';
@@ -27,14 +29,21 @@ const CONDITION_COLORS: Record<string, 'default' | 'success' | 'warning' | 'outl
   D: 'outline',
 };
 
+const SEARCH_PAUSE_MS = 300;
+
 export default function MarketplacePage() {
   const [items, setItems] = useState<ListingSummary[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
+  // What is typed, and what is searched for: the search follows a pause in
+  // typing, not every key.
+  const [typed, setTyped] = useState('');
   const [q, setQ] = useState('');
   const [categoryL1, setCategoryL1] = useState('');
   const [conditionGrade, setConditionGrade] = useState('');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const { user, signOut } = useSession();
   const [stats, setStats] = useState<{ totalCarbonSavedKg: number; activeCount: number } | null>(
     null,
@@ -62,7 +71,20 @@ export default function MarketplacePage() {
   }, []);
 
   useEffect(() => {
+    if (typed === q) return;
+    const timer = setTimeout(() => {
+      setQ(typed);
+      setPage(1);
+    }, SEARCH_PAUSE_MS);
+    return () => clearTimeout(timer);
+  }, [typed, q]);
+
+  useEffect(() => {
+    // Set once a newer search has started: its answer is the one to show,
+    // whichever arrives last.
+    let superseded = false;
     setLoading(true);
+    setLoadError(null);
     const params = new URLSearchParams({ page: String(page), limit: '20' });
     if (q) params.set('q', q);
     if (categoryL1) params.set('categoryL1', categoryL1);
@@ -71,6 +93,7 @@ export default function MarketplacePage() {
     marketplace
       .search(params)
       .then((res) => {
+        if (superseded) return;
         setItems(res.data ?? []);
         setTotal(res.total ?? 0);
         // Only a genuine search/filter/pagination is worth an event (not the bare
@@ -89,9 +112,16 @@ export default function MarketplacePage() {
           }, 600);
         }
       })
-      .catch(console.error)
-      .finally(() => setLoading(false));
-  }, [page, q, categoryL1, conditionGrade]);
+      .catch((e: unknown) => {
+        if (!superseded) setLoadError(getErrorMessage(e, 'load the marketplace'));
+      })
+      .finally(() => {
+        if (!superseded) setLoading(false);
+      });
+    return () => {
+      superseded = true;
+    };
+  }, [page, q, categoryL1, conditionGrade, attempt]);
 
   const totalPages = Math.ceil(total / 20);
   const hasActiveFilters = Boolean(q || categoryL1 || conditionGrade || page > 1);
@@ -142,11 +172,9 @@ export default function MarketplacePage() {
           <input
             type="text"
             placeholder="Search materials..."
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
-              setPage(1);
-            }}
+            aria-label="Search materials"
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
             className="h-9 rounded-md border border-input bg-white px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring w-64"
           />
           <select
@@ -202,6 +230,8 @@ export default function MarketplacePage() {
               </div>
             ))}
           </div>
+        ) : loadError ? (
+          <LoadFailure message={loadError} onRetry={() => setAttempt((n) => n + 1)} />
         ) : items.length === 0 ? (
           <div className="py-16 text-center space-y-3">
             {hasActiveFilters ? (
@@ -211,6 +241,7 @@ export default function MarketplacePage() {
                   variant="outline"
                   size="sm"
                   onClick={() => {
+                    setTyped('');
                     setQ('');
                     setCategoryL1('');
                     setConditionGrade('');

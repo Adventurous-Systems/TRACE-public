@@ -10,7 +10,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { marketplace, passports, type PassportSummary } from '@/lib/api-client';
 import { canCreateListing } from '@/lib/auth';
 import { useSession } from '@/lib/session';
-import { NoAccess } from '@/components/ui/load-state';
+import { LoadFailure, NoAccess } from '@/components/ui/load-state';
 import { track } from '@/lib/analytics';
 import { toast } from '@/components/ui/use-toast';
 import { celebrate } from '@/lib/confetti';
@@ -33,6 +33,7 @@ export default function NewListingPage() {
   // Active materials that only lack a photo, so the page can say which (O1).
   const [needPhoto, setNeedPhoto] = useState<PassportSummary[]>([]);
   const [passportsLoaded, setPassportsLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [passportId, setPassportId] = useState(searchParams.get('passportId') ?? '');
   const [terms, setTerms] = useState<ListingTerms>(EMPTY_TERMS);
   const [loading, setLoading] = useState(false);
@@ -40,8 +41,9 @@ export default function NewListingPage() {
 
   const { user } = useSession();
 
-  useEffect(() => {
+  function loadPassports() {
     if (!canCreateListing(user)) return;
+    setLoadError(null);
     const params = new URLSearchParams({ status: 'active', limit: '100' });
     // Only materials with at least one photo can be listed (enforced server-side too).
     passports
@@ -50,10 +52,12 @@ export default function NewListingPage() {
         const hasPhoto = (p: PassportSummary) => (p.conditionPhotos?.length ?? 0) > 0;
         setAvailablePassports(res.data.filter(hasPhoto));
         setNeedPhoto(res.data.filter((p) => !hasPhoto(p)));
+        setPassportsLoaded(true);
       })
-      .catch(console.error)
-      .finally(() => setPassportsLoaded(true));
-  }, [user]);
+      .catch((e: unknown) => setLoadError(getErrorMessage(e, 'load your materials')));
+  }
+
+  useEffect(loadPassports, [user]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -109,6 +113,17 @@ export default function NewListingPage() {
         <div className="max-w-xl space-y-6">
           <h1 className="text-2xl font-bold">New Listing</h1>
           <NoAccess message="Listing a material is for suppliers and hub staff with an organisation." />
+        </div>
+      </DashboardLayout>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <DashboardLayout>
+        <div className="max-w-xl space-y-6">
+          <h1 className="text-2xl font-bold">New Listing</h1>
+          <LoadFailure message={loadError} onRetry={loadPassports} />
         </div>
       </DashboardLayout>
     );

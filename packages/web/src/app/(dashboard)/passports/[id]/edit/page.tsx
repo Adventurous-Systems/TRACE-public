@@ -20,6 +20,7 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { passports, quality } from '@/lib/api-client';
 import { latestIndependent } from '@/lib/inspection';
+import { recordLockedReason } from '@/lib/passport-details';
 import { formatDate } from '@/lib/format';
 import { isHubStaff, isSupplier } from '@/lib/auth';
 import { useSession } from '@/lib/session';
@@ -105,6 +106,10 @@ export default function EditPassportPage() {
           setError(
             `This material is ${p.status} and can no longer be edited. Editing is locked once a material is listed or sold.`,
           );
+          return;
+        }
+        if (p.recordLocked) {
+          setError(recordLockedReason(p.status));
           return;
         }
         reset({

@@ -23,6 +23,7 @@ import { toast } from '@/components/ui/use-toast';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
+import { LoadFailure } from '@/components/ui/load-state';
 import { Logo } from '@/components/ui/Logo';
 import { shippingMethodLabel, formatPrice } from '@/lib/format';
 import { ListingPhoto } from '@/components/marketplace/ListingPhoto';
@@ -54,6 +55,8 @@ export default function ListingDetailPage() {
   const router = useRouter();
   const [listing, setListing] = useState<ListingSummary | null>(null);
   const [loading, setLoading] = useState(true);
+  // Only a 404 means there is no such listing; anything else is our failure.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [offerLoading, setOfferLoading] = useState(false);
   const [notes, setNotes] = useState('');
   const [quantity, setQuantity] = useState(1);
@@ -61,16 +64,24 @@ export default function ListingDetailPage() {
   const [success, setSuccess] = useState('');
   const { user, signOut } = useSession();
 
-  useEffect(() => {
+  function load() {
+    setLoading(true);
+    setLoadError(null);
     marketplace
       .getListing(params.id)
       .then((found) => {
         setListing(found);
         setQuantity(defaultOrderQuantity(found));
       })
-      .catch(console.error)
+      .catch((e: unknown) => {
+        if (!(e instanceof ApiError && e.status === 404)) {
+          setLoadError(getErrorMessage(e, 'load this listing'));
+        }
+      })
       .finally(() => setLoading(false));
-  }, [params.id]);
+  }
+
+  useEffect(load, [params.id]);
 
   async function handleMakeOffer() {
     if (!user) {
@@ -127,6 +138,14 @@ export default function ListingDetailPage() {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
         <p className="text-gray-400 text-sm">Loading…</p>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+        <LoadFailure message={loadError} onRetry={load} />
       </div>
     );
   }

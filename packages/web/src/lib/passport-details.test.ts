@@ -4,6 +4,7 @@ import {
   compositionRows,
   dimensionsLine,
   originLabel,
+  recordLockedReason,
   reuseLabel,
   specLabel,
   specRows,
@@ -18,6 +19,17 @@ describe('dimensionsLine', () => {
   it('says nothing when nothing is recorded', () => {
     expect(dimensionsLine(null)).toBeNull();
     expect(dimensionsLine({ unit: 'mm' })).toBeNull();
+  });
+});
+
+describe('recordLockedReason', () => {
+  it('says why, by what happened to the material', () => {
+    expect(recordLockedReason('sold')).toMatch(/sold/);
+    // Part-sold, then withdrawn or still on sale: free again, but sold.
+    expect(recordLockedReason('active')).toMatch(/sold/);
+    expect(recordLockedReason('listed')).toMatch(/sold/);
+    expect(recordLockedReason('reserved')).toMatch(/on order/);
+    expect(recordLockedReason('installed')).toMatch(/installed/);
   });
 });
 

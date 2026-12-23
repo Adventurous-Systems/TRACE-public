@@ -2,7 +2,7 @@
 
 import { CircularEconomyCard } from '@/components/passport/CircularEconomyCard';
 import { MaterialDetails } from '@/components/passport/MaterialDetails';
-import { originLabel } from '@/lib/passport-details';
+import { originLabel, recordLockedReason } from '@/lib/passport-details';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
@@ -55,7 +55,9 @@ export default function PassportDetailPage() {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { user } = useSession();
-  const canEdit = isHubStaff(user) || isSupplier(user);
+  // recordLocked: sold (even in part), fully ordered, installed or retired.
+  const mayEdit = isHubStaff(user) || isSupplier(user);
+  const canEdit = mayEdit && !passport?.recordLocked;
 
   useEffect(() => {
     // The session cookie goes with the request, so a signed-in reader sees more.
@@ -169,6 +171,12 @@ export default function PassportDetailPage() {
             </Link>
           </div>
         </div>
+
+        {mayEdit && passport.recordLocked && (
+          <p className="rounded-md border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-600">
+            {recordLockedReason(passport.status)}
+          </p>
+        )}
 
         {/* QR code */}
         {passport.qrCodeUrl && (

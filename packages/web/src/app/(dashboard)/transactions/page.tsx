@@ -10,6 +10,7 @@ import { useSession } from '@/lib/session';
 import { track } from '@/lib/analytics';
 import { toast } from '@/components/ui/use-toast';
 import { getErrorMessage } from '@/lib/api-errors';
+import { LoadFailure } from '@/components/ui/load-state';
 import { formatDate, formatDateTime, formatPrice } from '@/lib/format';
 import { orderGuidance, stepText } from '@/lib/orders';
 import { announceOrdersChanged } from '@/lib/use-orders-summary';
@@ -199,11 +200,13 @@ function History({ tx }: { tx: MarketplaceTransaction }) {
 export default function TransactionsPage() {
   const [items, setItems] = useState<MarketplaceTransaction[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const { user } = useSession();
 
   function load() {
     if (!user) return;
     setLoading(true);
+    setLoadError(null);
     marketplace
       .transactions()
       .then((orders) => {
@@ -215,7 +218,7 @@ export default function TransactionsPage() {
           .catch(() => undefined)
           .then(announceOrdersChanged);
       })
-      .catch(console.error)
+      .catch((e: unknown) => setLoadError(getErrorMessage(e, 'load your orders')))
       .finally(() => setLoading(false));
   }
 
@@ -230,6 +233,8 @@ export default function TransactionsPage() {
           <CardContent className="p-0">
             {loading ? (
               <div className="py-12 text-center text-gray-400 text-sm">Loading…</div>
+            ) : loadError ? (
+              <LoadFailure message={loadError} onRetry={load} />
             ) : items.length === 0 ? (
               <div className="py-12 text-center">
                 <p className="text-gray-400 text-sm">No orders yet.</p>
