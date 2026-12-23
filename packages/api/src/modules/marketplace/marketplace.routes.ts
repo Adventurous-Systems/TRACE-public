@@ -161,8 +161,8 @@ export async function marketplaceRoutes(app: FastifyInstance): Promise<void> {
       }
 
       // Check if this is a cancel action
-      const body = request.body as Record<string, unknown>;
-      if (body['action'] === 'cancel') {
+      const body = (request.body ?? undefined) as Record<string, unknown> | undefined;
+      if (body?.['action'] === 'cancel') {
         const listing = await cancelListing(request.params.id, organisationId);
         await recordAuditEvent({
           actor: request.user,

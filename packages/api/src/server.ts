@@ -20,6 +20,7 @@ import { registerAuditFailureHooks } from './lib/audit.js';
 import { enforceDeploymentProfile } from './middleware/deployment-profile.js';
 import { SESSION_COOKIE } from './lib/session-cookie.js';
 import { refuseCrossSiteCookieWrites } from './middleware/same-origin.js';
+import { refuseMalformedIds } from './middleware/malformed-id.js';
 
 export async function buildApp() {
   const app = Fastify({
@@ -60,6 +61,9 @@ export async function buildApp() {
   // A write that carries the session cookie must come from the web app's own
   // origin. Runs after @fastify/cookie's own onRequest hook has parsed it.
   app.addHook('onRequest', refuseCrossSiteCookieWrites);
+
+  // An id that can't be one names nothing: "not found", not a database error.
+  app.addHook('preValidation', refuseMalformedIds);
 
   await app.register(multipart, {
     limits: {

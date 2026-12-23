@@ -63,9 +63,12 @@ export async function registerUser(input: RegisterInput): Promise<JwtPayload> {
       role: 'buyer',
       organisationId: null,
     })
+    .onConflictDoNothing({ target: users.email })
     .returning();
 
-  return buildPayload(user!);
+  // The same email registered twice at once: the other request got there first.
+  if (!user) throw new ConflictError('An account with this email already exists');
+  return buildPayload(user);
 }
 
 export function buildPayload(user: {

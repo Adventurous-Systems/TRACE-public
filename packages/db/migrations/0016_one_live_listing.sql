@@ -1,0 +1,11 @@
+-- One material is on the marketplace once (hardening, 2026-12-23). Two
+-- requests at the same moment could list one passport twice, and nothing in the
+-- database refused it. The API now locks the passport; this holds for every
+-- writer, scripts included.
+--
+-- It fails, before anything else changes, if a passport already has two live
+-- listings: check:invariants (one-live-listing) names them.
+--
+-- The previous release, which serves during a deploy and is the rollback
+-- target, never writes a second live listing on purpose, so it works unchanged.
+CREATE UNIQUE INDEX IF NOT EXISTS "uq_listings_one_live_per_passport" ON "listings" ("passport_id") WHERE "status" IN ('active', 'reserved');

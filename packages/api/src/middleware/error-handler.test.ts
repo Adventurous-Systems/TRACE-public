@@ -31,3 +31,25 @@ it('preserves the HTTP validation envelope and issue paths with Zod 4', async ()
     await app.close();
   }
 });
+
+it.each([
+  ['23505', 409],
+  ['40P01', 409],
+  ['22P02', 400],
+  ['22021', 400],
+  ['42P01', 500],
+])('answers a database error %s with %i and never shows the query', async (code, status) => {
+  const app = Fastify({ logger: false });
+  app.setErrorHandler(errorHandler);
+  app.get('/database-fixture', () => {
+    const cause = Object.assign(new Error('refused'), { name: 'PostgresError', code });
+    throw new Error('Failed query: insert into users\nparams: secret-value', { cause });
+  });
+  try {
+    const response = await app.inject({ method: 'GET', url: '/database-fixture' });
+    expect(response.statusCode).toBe(status);
+    expect(response.body).not.toMatch(/Failed query|secret-value/);
+  } finally {
+    await app.close();
+  }
+});

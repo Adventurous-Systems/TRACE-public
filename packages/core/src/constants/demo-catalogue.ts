@@ -12,3 +12,16 @@
  * Anything not carrying this tag is treated as visitor-created.
  */
 export const SEED_TAG = 'workshop-curated-2026-06';
+
+/**
+ * The customAttributes keys the catalogue scripts own. SEED_TAG decides what
+ * the public demo shows, so the API refuses these from a seller and keeps
+ * them when a curated passport's other attributes change.
+ */
+export const CATALOGUE_ATTRIBUTE_KEYS = [
+  'seedSource',
+  'catalogueKey',
+  'catalogueName',
+  'demoLotNumber',
+  'demoBatch',
+] as const;

@@ -8,6 +8,7 @@ import {
   type BlockchainTransaction,
 } from '@trace/db';
 import { createLogger } from '@trace/core';
+import { databaseErrorCode, isDatabaseError } from './database-error.js';
 
 const logger = createLogger('audit');
 
@@ -191,7 +192,10 @@ export function registerAuditFailureHooks(app: FastifyInstance): void {
     await recordFailureForRequest(
       request,
       reply,
-      error.message,
+      // A database error's own message holds the query and its values.
+      isDatabaseError(error)
+        ? `Database error ${databaseErrorCode(error) ?? ''}`.trim()
+        : error.message,
       error.statusCode ?? reply.statusCode ?? 500,
     );
   });

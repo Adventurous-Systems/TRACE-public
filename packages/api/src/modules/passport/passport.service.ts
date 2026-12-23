@@ -15,8 +15,10 @@ import {
   ForbiddenError,
   ConflictError,
   ValidationError,
+  createLogger,
   type JwtPayload,
 } from '@trace/core';
+import { CATALOGUE_ATTRIBUTE_KEYS } from '@trace/core/constants/demo-catalogue';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { anchorQueue } from '../../lib/queue.js';
@@ -26,9 +28,10 @@ import { computePassportHash } from '../../lib/passport-hash.js';
 import { simulatePassportAnchor } from '../../lib/anchor.js';
 import { getChainAdapter } from '../../lib/chain/index.js';
 import { issuePassportIdentifiers } from '../../lib/passport-identifiers.js';
+import { isRecordFinal } from '../../lib/passport-record.js';
 import { env } from '../../env.js';
 
-// Module-level singleton (avoids reconnecting on every verify call)
+const logger = createLogger('passport');
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -57,6 +60,29 @@ export interface PassportCertificate {
   networkLabel: string | null;
 }
 
+// ─── Rules shared by create, update and photos ───────────────────────────────
+
+const SOLD_RECORD_MESSAGE =
+  'Some of this material has been sold, so its record can no longer be changed.';
+
+/** Only the catalogue scripts say what is curated; a seller can't tag their own lot. */
+function refuseCatalogueAttributes(attributes: Record<string, unknown> | undefined): void {
+  const reserved = CATALOGUE_ATTRIBUTE_KEYS.filter((key) => Object.hasOwn(attributes ?? {}, key));
+  if (reserved.length > 0) {
+    throw new ValidationError(`Reserved custom attribute(s): ${reserved.join(', ')}`);
+  }
+}
+
+/** The catalogue's own tags on a passport, kept when its other attributes change. */
+function catalogueAttributesOf(
+  passport: Pick<MaterialPassport, 'customAttributes'>,
+): Record<string, unknown> {
+  const current = (passport.customAttributes ?? {}) as Record<string, unknown>;
+  return Object.fromEntries(
+    CATALOGUE_ATTRIBUTE_KEYS.filter((key) => key in current).map((key) => [key, current[key]]),
+  );
+}
+
 // ─── Create ──────────────────────────────────────────────────────────────────
 
 export async function createPassport(
@@ -64,6 +90,8 @@ export async function createPassport(
   userId: string,
   organisationId: string,
 ): Promise<MaterialPassport> {
+  refuseCatalogueAttributes(input.customAttributes);
+
   // Insert passport record (status = draft, no blockchain hash yet)
   const insertData = buildInsertValues(input);
   if (!insertData.productName || !insertData.categoryL1) {
@@ -83,8 +111,14 @@ export async function createPassport(
 
   if (!passport) throw new Error('Failed to insert passport');
 
-  // Digital Link + QR image, then mark active.
-  await issuePassportIdentifiers(passport.id);
+  // Digital Link + QR image, then mark active. If the image can't be stored
+  // (a full disk), the passport is still registered and the worker's sweep
+  // issues both later; failing here used to leave a draft nobody could finish.
+  try {
+    await issuePassportIdentifiers(passport.id);
+  } catch (err) {
+    logger.warn({ err, passportId: passport.id }, 'QR code not issued; the worker will retry');
+  }
   const [updated] = await db
     .update(materialPassports)
     .set({ status: 'active', updatedAt: new Date() })
@@ -288,10 +322,18 @@ export async function passportListing(passportId: string): Promise<PassportListi
 export async function getPassportById(
   passportId: string,
   viewer?: PassportViewer,
-): Promise<(MaterialPassport | PublicPassport) & { listing: PassportListingSummary | null }> {
+): Promise<
+  (MaterialPassport | PublicPassport) & {
+    listing: PassportListingSummary | null;
+    /** For its organisation: no more edits or photos (isRecordFinal). */
+    recordLocked?: boolean;
+  }
+> {
   const passport = await loadVisiblePassport(passportId, viewer);
   return {
-    ...(seesWholePassport(passport, viewer) ? passport : toPublicPassport(passport)),
+    ...(seesWholePassport(passport, viewer)
+      ? { ...passport, recordLocked: await isRecordFinal(db, passport) }
+      : toPublicPassport(passport)),
     listing: await passportListing(passportId),
   };
 }
@@ -378,57 +420,73 @@ export async function updatePassport(
   userId: string,
   organisationId: string,
 ): Promise<MaterialPassport> {
-  const existing = await db.query.materialPassports.findFirst({
-    where: eq(materialPassports.id, passportId),
+  refuseCatalogueAttributes(input.customAttributes);
+
+  const updated = await db.transaction(async (tx) => {
+    // Lock the record, so it can't be listed between the checks and the write.
+    const [existing] = await tx
+      .select()
+      .from(materialPassports)
+      .where(eq(materialPassports.id, passportId))
+      .for('update');
+
+    if (!existing) throw new NotFoundError('Passport', passportId);
+    if (existing.organisationId !== organisationId) {
+      throw new ForbiddenError('You do not have permission to update this passport');
+    }
+
+    // Editable only while draft/active, and only while nothing of it has been
+    // sold. After that its published record is final — amendments are locked so
+    // the traded record stays trustworthy. (Edits before this point are
+    // append-only amendments that recompute the tamper-evident fingerprint; see
+    // the passport_events history.)
+    if (!['draft', 'active'].includes(existing.status)) {
+      throw new ConflictError(
+        `This material can no longer be edited because it is ${existing.status}. Editing is locked once a material is listed or sold.`,
+      );
+    }
+    if (await isRecordFinal(tx, existing)) throw new ConflictError(SOLD_RECORD_MESSAGE);
+
+    // An inspector's grade is not the seller's to change (owner decision,
+    // 2026-10-02). Everything else on the passport stays editable.
+    if (
+      input.conditionGrade !== undefined &&
+      input.conditionGrade !== existing.conditionGrade &&
+      (await hasIndependentInspection(passportId, tx))
+    ) {
+      throw new ConflictError(
+        'An independent inspection set the grade of this material, so only another inspection can change it.',
+      );
+    }
+
+    // Build update set from only the fields present in the request. D-04:
+    // updatePassport used to reuse buildInsertValues (written for creates,
+    // where every absent field defaults to null/[]/{}), so a one-field PATCH
+    // silently wiped every other column — hazardous-substance declarations
+    // included, with the fingerprint recomputed over the now-empty record and
+    // still reporting "Untampered". buildUpdateValues never defaults an absent
+    // field; it is only ever present in updateSet if the caller sent it.
+    const updateSet: Record<string, unknown> = {
+      ...buildUpdateValues(input),
+      updatedAt: new Date(),
+      blockchainPassportHash: null,
+      blockchainTxHash: null,
+      blockchainAnchoredAt: null,
+    };
+    if (input.customAttributes !== undefined) {
+      updateSet['customAttributes'] = {
+        ...input.customAttributes,
+        ...catalogueAttributesOf(existing),
+      };
+    }
+
+    const [row] = await tx
+      .update(materialPassports)
+      .set(updateSet)
+      .where(eq(materialPassports.id, passportId))
+      .returning();
+    return row;
   });
-
-  if (!existing) throw new NotFoundError('Passport', passportId);
-  if (existing.organisationId !== organisationId) {
-    throw new ForbiddenError('You do not have permission to update this passport');
-  }
-
-  // Editable only while draft/active. Once a passport is listed, reserved, sold, or
-  // decommissioned its published record is final — amendments are locked so the traded
-  // record stays trustworthy. (Edits before this point are append-only amendments that
-  // recompute the tamper-evident fingerprint; see the passport_events history.)
-  if (['listed', 'reserved', 'sold', 'decommissioned'].includes(existing.status)) {
-    throw new ConflictError(
-      `This material can no longer be edited because it is ${existing.status}. Editing is locked once a material is listed or sold.`,
-    );
-  }
-
-  // An inspector's grade is not the seller's to change (owner decision,
-  // 2026-10-02). Everything else on the passport stays editable.
-  if (
-    input.conditionGrade !== undefined &&
-    input.conditionGrade !== existing.conditionGrade &&
-    (await hasIndependentInspection(passportId))
-  ) {
-    throw new ConflictError(
-      'An independent inspection set the grade of this material, so only another inspection can change it.',
-    );
-  }
-
-  // Build update set from only the fields present in the request. D-04:
-  // updatePassport used to reuse buildInsertValues (written for creates,
-  // where every absent field defaults to null/[]/{}), so a one-field PATCH
-  // silently wiped every other column — hazardous-substance declarations
-  // included, with the fingerprint recomputed over the now-empty record and
-  // still reporting "Untampered". buildUpdateValues never defaults an absent
-  // field; it is only ever present in updateSet if the caller sent it.
-  const updateSet: Record<string, unknown> = {
-    ...buildUpdateValues(input),
-    updatedAt: new Date(),
-    blockchainPassportHash: null,
-    blockchainTxHash: null,
-    blockchainAnchoredAt: null,
-  };
-
-  const [updated] = await db
-    .update(materialPassports)
-    .set(updateSet)
-    .where(eq(materialPassports.id, passportId))
-    .returning();
 
   if (!updated) throw new Error('Update failed');
 
@@ -823,6 +881,7 @@ export async function uploadPassportPhoto(
 
   if (!passport) throw new NotFoundError('Passport', passportId);
   if (passport.organisationId !== organisationId) throw new ForbiddenError('Access denied');
+  if (await isRecordFinal(db, passport)) throw new ConflictError(SOLD_RECORD_MESSAGE);
   assertRoomForPhoto(passport);
   await assertDiskHasRoom();
 
@@ -848,11 +907,16 @@ export async function uploadPassportPhoto(
   // neither the quota nor the photo count can be overrun by uploads in parallel.
   const updated = await db.transaction(async (tx) => {
     const [current] = await tx
-      .select({ conditionPhotos: materialPassports.conditionPhotos })
+      .select({
+        id: materialPassports.id,
+        status: materialPassports.status,
+        conditionPhotos: materialPassports.conditionPhotos,
+      })
       .from(materialPassports)
       .where(eq(materialPassports.id, passportId))
       .for('update');
     if (!current) throw new NotFoundError('Passport', passportId);
+    if (await isRecordFinal(tx, current)) throw new ConflictError(SOLD_RECORD_MESSAGE);
     assertRoomForPhoto(current);
     await assertWithinQuota(tx, organisationId, normalised.length);
 
