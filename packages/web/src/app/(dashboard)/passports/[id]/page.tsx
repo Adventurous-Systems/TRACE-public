@@ -172,6 +172,13 @@ export default function PassportDetailPage() {
           </div>
         </div>
 
+        {canEdit && passport.status === 'draft' && (
+          <p className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            This material is a draft that only your organisation can see. Open Edit, check the
+            details and save to finish registering it; then it can be listed for sale.
+          </p>
+        )}
+
         {mayEdit && passport.recordLocked && (
           <p className="rounded-md border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-600">
             {recordLockedReason(passport.status)}

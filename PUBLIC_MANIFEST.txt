@@ -104,6 +104,7 @@ packages/api/src/lib/chain/solo-genesis.ts
 packages/api/src/lib/chain/types.ts
 packages/api/src/lib/chain/vechain-transactions.ts
 packages/api/src/lib/chain/vechain.ts
+packages/api/src/lib/database-error.test.ts
 packages/api/src/lib/database-error.ts
 packages/api/src/lib/passport-hash.test.ts
 packages/api/src/lib/passport-hash.ts
@@ -189,6 +190,7 @@ packages/core/src/constants/session.ts
 packages/core/src/constants/uploads.ts
 packages/core/src/errors.ts
 packages/core/src/index.ts
+packages/core/src/logger.test.ts
 packages/core/src/logger.ts
 packages/core/src/types/audit.ts
 packages/core/src/types/hub.ts

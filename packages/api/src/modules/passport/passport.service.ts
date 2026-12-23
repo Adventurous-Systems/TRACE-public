@@ -472,6 +472,8 @@ export async function updatePassport(
       blockchainPassportHash: null,
       blockchainTxHash: null,
       blockchainAnchoredAt: null,
+      // A draft is a registration that never finished; saving it finishes it.
+      ...(existing.status === 'draft' ? { status: 'active' } : {}),
     };
     if (input.customAttributes !== undefined) {
       updateSet['customAttributes'] = {

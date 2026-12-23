@@ -17,6 +17,12 @@ export function databaseErrorCode(error: unknown): string | null {
   return null;
 }
 
+/** What may be stored or shown about a failure: never a query or its values. */
+export function failureReasonOf(error: unknown): string {
+  if (isDatabaseError(error)) return `Database error ${databaseErrorCode(error) ?? ''}`.trim();
+  return error instanceof Error ? error.message : String(error);
+}
+
 /** Drizzle's wrapper, whatever caused it (a refused connection has no SQLSTATE). */
 export function isDatabaseError(error: unknown): boolean {
   return (

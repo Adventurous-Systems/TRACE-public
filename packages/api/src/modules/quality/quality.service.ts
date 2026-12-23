@@ -17,7 +17,7 @@ import {
   ConflictError,
 } from '@trace/core';
 import { reanchorPassport } from '../../lib/anchor.js';
-import { isRecordFinal, type DbTx } from '../../lib/passport-record.js';
+import { isRecordSold, type DbTx } from '../../lib/passport-record.js';
 
 // ─── What the public may know about a report ─────────────────────────────────
 
@@ -164,10 +164,10 @@ export async function createQualityReport(
   // the seller's own check is still recorded, but no longer changes it
   // (owner decision, 2026-10-02). A later inspection, or the platform, can.
   // Nor can the seller's own check re-grade what has already been sold: the
-  // record is final (isRecordFinal), and this would be a way round that.
+  // record is final (isRecordSold), and this would be a way round that.
   const gradeStands =
     inspectionSource(inspector.role) === 'seller' &&
-    ((await hasIndependentInspection(passport.id)) || (await isRecordFinal(db, passport)));
+    ((await hasIndependentInspection(passport.id)) || (await isRecordSold(db, passport)));
   if (!gradeStands && input.overallGrade !== passport.conditionGrade) {
     const [updated] = await db
       .update(materialPassports)

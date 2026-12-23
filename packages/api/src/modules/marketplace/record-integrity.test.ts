@@ -239,6 +239,16 @@ describe('marketplace record integrity', () => {
     };
     expect(await check(await newPassport())).toBe('D');
     expect(await check(await partSoldThenWithdrawn())).toBe('B');
+    // Fully ordered is not sold: the order may still fall through.
+    expect(await check(await newPassport({ status: 'reserved' }))).toBe('D');
+  });
+
+  it('a draft goes on sale once its seller saves it', async () => {
+    const passportId = await newPassport({ status: 'draft' });
+    expect((await list(passportId)).statusCode).toBe(409);
+    expect((await editPassport(passportId, { conditionNotes: 'checked' })).statusCode).toBe(200);
+    expect((await passportRow(passportId)).status).toBe('active');
+    expect((await list(passportId)).statusCode).toBe(201);
   });
 
   it('tells the organisation, and nobody else, that the record is locked', async () => {

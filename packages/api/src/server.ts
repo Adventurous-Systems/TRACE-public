@@ -4,6 +4,7 @@ import cookie from '@fastify/cookie';
 import jwt from '@fastify/jwt';
 import rateLimit from '@fastify/rate-limit';
 import multipart from '@fastify/multipart';
+import { serializeError } from '@trace/core/logger';
 import { env } from './env.js';
 import { errorHandler } from './middleware/error-handler.js';
 import { healthRoutes } from './modules/health/health.routes.js';
@@ -26,6 +27,7 @@ export async function buildApp() {
   const app = Fastify({
     logger: {
       level: env.LOG_LEVEL,
+      serializers: { err: serializeError },
     },
     // nginx overwrites X-Forwarded-For with its immediate client address before
     // proxying, so Fastify never receives a caller-supplied address chain.
