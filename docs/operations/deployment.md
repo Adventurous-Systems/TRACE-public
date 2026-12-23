@@ -212,7 +212,9 @@ end to end, holding the same deployment lock:
 3. Prepare (or, if already prepared, verify) the immutable source release, free
    the inactive slot of any older generation's containers, and write its
    candidate environment file.
-4. Preflight, take a validated dump of the live database
+4. Preflight, then keep the release's operations image with a container that is
+   never started (`trace-demo-<slot>-ops-keep`), because the host's nightly
+   `docker image prune -a` deletes images no container uses. Take a validated dump of the live database
    (`backup_db.sh` into `/var/lib/trace-demo/backups/predeploy`, kept 14 days),
    migrate, and run `demo-verify`. A failed dump aborts before anything is
    migrated. A catalogue integrity failure
@@ -276,10 +278,10 @@ deferred decision.
 
 `deploy/systemd/trace-demo-status.timer` runs `ops/write_status.sh` hourly, and
 after each dump. It writes `/var/lib/trace-demo-status/status.json`: the last
-dump and snapshot times and the free disk, world-readable, with no paths or
-secrets. `.github/workflows/health-watch.yml` reads it daily on the host's
-runner and fails when the status file is more than 3 hours old, a dump or
-snapshot is more than 26 hours old, or less than 15% of the disk is free.
+dump, snapshot and successful top-up times and the free disk, world-readable,
+with no paths or secrets. `.github/workflows/health-watch.yml` reads it daily on the host's
+runner and fails when the status file is more than 3 hours old, a dump,
+snapshot or top-up is more than 26 hours old, or less than 15% of the disk is free.
 GitHub emails each failed run, as it does a failed smoke run (which also
 runs after every deploy). Install the units, and `backup_db.sh` and
 `write_status.sh` into `/usr/local/libexec/trace-demo`, with the same care as

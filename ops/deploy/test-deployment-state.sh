@@ -106,8 +106,17 @@ rm -f "$nested_marker"
 cp "$replenisher" "$tmpdir/ops/run-replenish.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "$*" > "$TRACE_REPLENISH_TEST_OUTPUT"' > "$tmpdir/ops/run-ops.sh"
 chmod 755 "$tmpdir/ops/run-replenish.sh" "$tmpdir/ops/run-ops.sh"
-TRACE_REPLENISH_TEST_OUTPUT="$tmpdir/replenish.args" PATH="$fake_bin:$PATH" TRACE_DEPLOY_CONFIG_DIR="$tmpdir/config" TRACE_DEPLOY_LOCK_FILE="$tmpdir/deploy.lock" "$tmpdir/ops/run-replenish.sh" "$tmpdir/config/active.env"
+replenish() {
+  TRACE_REPLENISH_TEST_OUTPUT="$tmpdir/replenish.args" PATH="$fake_bin:$PATH" TRACE_DEPLOY_CONFIG_DIR="$tmpdir/config" TRACE_DEPLOY_STATE_DIR="$tmpdir/state" TRACE_DEPLOY_LOCK_FILE="$tmpdir/deploy.lock" "$tmpdir/ops/run-replenish.sh" "$tmpdir/config/active.env"
+}
+replenish
 grep -Fqx "$tmpdir/config/old.env demo-replenish --env demo --target-active 1 --yes" "$tmpdir/replenish.args"
+# Only a top-up that worked leaves its time for the health watch.
+[[ -f "$tmpdir/state/last-top-up" ]] || { echo 'a successful top-up must record its time' >&2; exit 1; }
+rm "$tmpdir/state/last-top-up"
+printf '%s\n' '#!/usr/bin/env bash' 'exit 1' > "$tmpdir/ops/run-ops.sh"
+if replenish; then echo 'a failed top-up must fail the run' >&2; exit 1; fi
+[[ ! -e "$tmpdir/state/last-top-up" ]] || { echo 'a failed top-up must not record a time' >&2; exit 1; }
 
 
 # --- switch-worker.sh -------------------------------------------------------
