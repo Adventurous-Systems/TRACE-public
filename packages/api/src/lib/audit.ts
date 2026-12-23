@@ -8,6 +8,7 @@ import {
   type BlockchainTransaction,
 } from '@trace/db';
 import { createLogger } from '@trace/core';
+import { failureReasonOf } from './database-error.js';
 
 const logger = createLogger('audit');
 
@@ -191,7 +192,7 @@ export function registerAuditFailureHooks(app: FastifyInstance): void {
     await recordFailureForRequest(
       request,
       reply,
-      error.message,
+      failureReasonOf(error),
       error.statusCode ?? reply.statusCode ?? 500,
     );
   });

@@ -57,9 +57,13 @@ jobs:
 
       - name: Wait for demo to be serving
         run: |
+          # A connection that can't be made counts as one failed attempt. It
+          # used to end the step (bash -e), after a two-minute wait, so the
+          # retries never ran: 5 of 15 daily runs in December failed that way.
+          status() { curl -s --connect-timeout 5 --max-time 15 -o /dev/null -w '%{http_code}' "$1" || true; }
           for i in $(seq 1 30); do
-            web=$(curl -s -o /dev/null -w '%{http_code}' "$E2E_BASE_URL/")
-            api=$(curl -s -o /dev/null -w '%{http_code}' "$E2E_API_URL/api/v1/marketplace/listings")
+            web=$(status "$E2E_BASE_URL/")
+            api=$(status "$E2E_API_URL/api/v1/marketplace/listings")
             echo "attempt $i: web=$web api=$api"
             [ "$web" = "200" ] && [ "$api" = "200" ] && exit 0
             sleep 5

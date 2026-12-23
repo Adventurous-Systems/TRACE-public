@@ -298,6 +298,8 @@ export interface PassportListing {
 }
 
 export interface PassportDetail extends PassportSummary {
+  /** For its organisation: true once its record can no longer change. */
+  recordLocked?: boolean;
   organisationId: string;
   gtin: string | null;
   serialNumber: string | null;
@@ -401,7 +403,6 @@ export interface ListingSummary {
   id: string;
   passportId: string;
   organisationId: string;
-  sellerId: string;
   pricePence: number;
   currency: string;
   /** The lot size, in the passport's unit of measure. */
@@ -517,8 +518,6 @@ export interface BlockchainTransactionLog {
   action: string;
   resourceType: string;
   resourceId: string | null;
-  organisationId: string | null;
-  actorId: string | null;
   originAddress: string | null;
   gasPayerAddress: string | null;
   contractAddress: string | null;

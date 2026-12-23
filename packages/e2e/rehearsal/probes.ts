@@ -720,6 +720,41 @@ export async function runProbes(rehearsal: Rehearsal): Promise<void> {
       : { pass: false, actual: 'no sold lot to try' },
   );
 
+  // ── Records that must not contradict each other (hardening, 2026-12-23) ───
+  await probe('an order and a withdrawal at the same moment, 10 times', 'never both', async () => {
+    let both = 0;
+    for (let round = 0; round < 10; round += 1) {
+      const contested = await newLot({ quantity: 3 });
+      const [order, withdrawal] = await Promise.all([
+        offer(buyer, contested, { quantity: 1 }),
+        patchLot(contested, { action: 'cancel' }),
+      ]);
+      if (order.status === 201 && withdrawal.status === 200) both += 1;
+    }
+    return { pass: both === 0, actual: `both succeeded ${both} time(s)` };
+  });
+  await probe('a seller tags their own material as curated catalogue', 'HTTP 400', async () =>
+    expectStatus(
+      await rehearsal.api('POST', '/api/v1/passports', {
+        token: seller.token,
+        body: {
+          productName: uniqueName('Rehearsal Probe Tag'),
+          categoryL1: 'masonry',
+          customAttributes: { seedSource: 'workshop-curated-2026-06' },
+        },
+      }),
+      400,
+    ),
+  );
+  for (const path of ['passports', 'marketplace/listings', 'quality/reports']) {
+    await probe(`a mistyped id under /${path}`, 'HTTP 404', async () =>
+      expectStatus(await rehearsal.api('GET', `/api/v1/${path}/not-an-id`), 404),
+    );
+  }
+  await probe('a search holding a NUL character', 'HTTP 400', async () =>
+    expectStatus(await rehearsal.api('GET', '/api/v1/marketplace/listings?q=%00'), 400),
+  );
+
   // ── Expiry ───────────────────────────────────────────────────────────────
   let expiredLot: string | null = null;
   await probe(
