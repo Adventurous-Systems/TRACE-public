@@ -10,6 +10,7 @@ import {
   date,
   index,
   unique,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import { sql, relations } from 'drizzle-orm';
 
@@ -340,6 +341,10 @@ export const listings = pgTable(
     index('idx_listings_status').on(table.status),
     index('idx_listings_org').on(table.organisationId),
     index('idx_listings_passport').on(table.passportId),
+    // One material is on the marketplace once (migration 0016).
+    uniqueIndex('uq_listings_one_live_per_passport')
+      .on(table.passportId)
+      .where(sql`${table.status} in ('active', 'reserved')`),
   ],
 );
 

@@ -17,6 +17,7 @@ import {
   ConflictError,
 } from '@trace/core';
 import { reanchorPassport } from '../../lib/anchor.js';
+import { isRecordSold, type DbTx } from '../../lib/passport-record.js';
 
 // ─── What the public may know about a report ─────────────────────────────────
 
@@ -85,8 +86,11 @@ function reportsOnEveryOrganisation(reporter: Pick<Reporter, 'role'>): boolean {
  * Has an inspector graded this material? From then on its grade can only be
  * changed by another inspection or by the platform, not by its seller.
  */
-export async function hasIndependentInspection(passportId: string): Promise<boolean> {
-  const [found] = await db
+export async function hasIndependentInspection(
+  passportId: string,
+  executor: Pick<DbTx, 'select'> = db,
+): Promise<boolean> {
+  const [found] = await executor
     .select({ id: qualityReports.id })
     .from(qualityReports)
     .leftJoin(users, eq(users.id, qualityReports.inspectorId))
@@ -159,8 +163,11 @@ export async function createQualityReport(
   // Once an inspector has graded a material, the grade is the inspection's:
   // the seller's own check is still recorded, but no longer changes it
   // (owner decision, 2026-10-02). A later inspection, or the platform, can.
+  // Nor can the seller's own check re-grade what has already been sold: the
+  // record is final (isRecordSold), and this would be a way round that.
   const gradeStands =
-    inspectionSource(inspector.role) === 'seller' && (await hasIndependentInspection(passport.id));
+    inspectionSource(inspector.role) === 'seller' &&
+    ((await hasIndependentInspection(passport.id)) || (await isRecordSold(db, passport)));
   if (!gradeStands && input.overallGrade !== passport.conditionGrade) {
     const [updated] = await db
       .update(materialPassports)

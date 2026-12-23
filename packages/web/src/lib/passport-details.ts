@@ -35,6 +35,17 @@ export function originLabel(origin: string | null | undefined): string | null {
     : null;
 }
 
+/** Why a material's record can no longer be changed, for the people who hold it. */
+export function recordLockedReason(status: string): string {
+  if (status === 'installed' || status === 'decommissioned') {
+    return `This material is ${status}, so its record can no longer be changed.`;
+  }
+  if (status === 'reserved') {
+    return 'All of this material is on order, so its record and photos are locked.';
+  }
+  return 'Some of this material has been sold, so its record and photos stay as they were at the sale.';
+}
+
 const SPEC_LABELS: Record<string, string> = {
   compressiveStrength: 'Compressive strength',
   waterAbsorption: 'Water absorption',

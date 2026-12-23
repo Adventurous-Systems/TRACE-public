@@ -104,9 +104,12 @@ packages/api/src/lib/chain/solo-genesis.ts
 packages/api/src/lib/chain/types.ts
 packages/api/src/lib/chain/vechain-transactions.ts
 packages/api/src/lib/chain/vechain.ts
+packages/api/src/lib/database-error.test.ts
+packages/api/src/lib/database-error.ts
 packages/api/src/lib/passport-hash.test.ts
 packages/api/src/lib/passport-hash.ts
 packages/api/src/lib/passport-identifiers.ts
+packages/api/src/lib/passport-record.ts
 packages/api/src/lib/queue.ts
 packages/api/src/lib/session-cookie.test.ts
 packages/api/src/lib/session-cookie.ts
@@ -118,6 +121,7 @@ packages/api/src/middleware/deployment-profile.test.ts
 packages/api/src/middleware/deployment-profile.ts
 packages/api/src/middleware/error-handler.test.ts
 packages/api/src/middleware/error-handler.ts
+packages/api/src/middleware/malformed-id.ts
 packages/api/src/middleware/same-origin.test.ts
 packages/api/src/middleware/same-origin.ts
 packages/api/src/middleware/tenant.ts
@@ -139,6 +143,8 @@ packages/api/src/modules/health/health.test.ts
 packages/api/src/modules/marketplace/marketplace.routes.ts
 packages/api/src/modules/marketplace/marketplace.service.ts
 packages/api/src/modules/marketplace/marketplace.test.ts
+packages/api/src/modules/marketplace/record-integrity.test.ts
+packages/api/src/modules/passport/passport-without-qr.test.ts
 packages/api/src/modules/passport/passport.routes.ts
 packages/api/src/modules/passport/passport.service.ts
 packages/api/src/modules/passport/passport.test.ts
@@ -184,6 +190,7 @@ packages/core/src/constants/session.ts
 packages/core/src/constants/uploads.ts
 packages/core/src/errors.ts
 packages/core/src/index.ts
+packages/core/src/logger.test.ts
 packages/core/src/logger.ts
 packages/core/src/types/audit.ts
 packages/core/src/types/hub.ts
@@ -224,6 +231,7 @@ packages/db/migrations/0012_order_lifecycle.sql
 packages/db/migrations/0013_stored_objects.sql
 packages/db/migrations/0014_passport_origin.sql
 packages/db/migrations/0015_session_revocation.sql
+packages/db/migrations/0016_one_live_listing.sql
 packages/db/migrations/meta/0000_snapshot.json
 packages/db/migrations/meta/0002_snapshot.json
 packages/db/migrations/meta/0003_snapshot.json
@@ -294,6 +302,7 @@ packages/e2e/scripts/assert-smoke-isolation.ts
 packages/e2e/tests/auth-redirect.spec.ts
 packages/e2e/tests/buyer-journey.spec.ts
 packages/e2e/tests/header-fit.spec.ts
+packages/e2e/tests/honest-errors.spec.ts
 packages/e2e/tests/inspector-journey.spec.ts
 packages/e2e/tests/listing-management.spec.ts
 packages/e2e/tests/mobile/mobile-nav.spec.ts

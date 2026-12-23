@@ -53,6 +53,8 @@ export async function blockchainRoutes(app: FastifyInstance): Promise<void> {
       getChainAdapter().getTransaction(txHash),
       db.query.blockchainTransactions.findFirst({
         where: eq(blockchainTransactions.txHash, txHash),
+        // Public: not which account or organisation acted.
+        columns: { actorId: false, organisationId: false },
       }),
     ]);
 

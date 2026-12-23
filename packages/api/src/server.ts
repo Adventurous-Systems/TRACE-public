@@ -4,6 +4,7 @@ import cookie from '@fastify/cookie';
 import jwt from '@fastify/jwt';
 import rateLimit from '@fastify/rate-limit';
 import multipart from '@fastify/multipart';
+import { serializeError } from '@trace/core/logger';
 import { env } from './env.js';
 import { errorHandler } from './middleware/error-handler.js';
 import { healthRoutes } from './modules/health/health.routes.js';
@@ -20,11 +21,13 @@ import { registerAuditFailureHooks } from './lib/audit.js';
 import { enforceDeploymentProfile } from './middleware/deployment-profile.js';
 import { SESSION_COOKIE } from './lib/session-cookie.js';
 import { refuseCrossSiteCookieWrites } from './middleware/same-origin.js';
+import { refuseMalformedIds } from './middleware/malformed-id.js';
 
 export async function buildApp() {
   const app = Fastify({
     logger: {
       level: env.LOG_LEVEL,
+      serializers: { err: serializeError },
     },
     // nginx overwrites X-Forwarded-For with its immediate client address before
     // proxying, so Fastify never receives a caller-supplied address chain.
@@ -60,6 +63,9 @@ export async function buildApp() {
   // A write that carries the session cookie must come from the web app's own
   // origin. Runs after @fastify/cookie's own onRequest hook has parsed it.
   app.addHook('onRequest', refuseCrossSiteCookieWrites);
+
+  // An id that can't be one names nothing: "not found", not a database error.
+  app.addHook('preValidation', refuseMalformedIds);
 
   await app.register(multipart, {
     limits: {

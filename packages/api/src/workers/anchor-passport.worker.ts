@@ -34,6 +34,7 @@ import {
   type AnchorPassportJob,
 } from '../lib/queue.js';
 import { getChainAdapter } from '../lib/chain/index.js';
+import { failureReasonOf } from '../lib/database-error.js';
 import { ensureOrganisationWallet } from '../lib/wallet.js';
 import { computePassportHash } from '../lib/passport-hash.js';
 import { decideAnchorAction } from '../lib/anchor-decision.js';
@@ -130,7 +131,7 @@ async function ensureHubRole(
     if (blockchainLog) {
       await updateBlockchainTransaction(blockchainLog.id, {
         status: 'failed',
-        failureReason: err instanceof Error ? err.message : String(err),
+        failureReason: failureReasonOf(err),
       });
     }
     await recordAuditEvent({
@@ -139,7 +140,7 @@ async function ensureHubRole(
       resourceType: 'organisation',
       resourceId: organisationId,
       status: 'failed',
-      failureReason: err instanceof Error ? err.message : String(err),
+      failureReason: failureReasonOf(err),
       metadata: { hubAddress },
     });
     throw err;
@@ -247,7 +248,7 @@ async function repairPassportOwnership(
     if (log) {
       await updateBlockchainTransaction(log.id, {
         status: 'failed',
-        failureReason: err instanceof Error ? err.message : String(err),
+        failureReason: failureReasonOf(err),
       });
     }
     throw err;
@@ -292,7 +293,7 @@ async function processAnchorJob(job: Job<AnchorPassportJob>): Promise<void> {
       resourceType: 'passport',
       resourceId: passportId,
       status: 'failed',
-      failureReason: `Chain unavailable: ${err instanceof Error ? err.message : String(err)}`,
+      failureReason: `Chain unavailable: ${failureReasonOf(err)}`,
       metadata: { certificateHash: dataHash, attempt: job.attemptsMade + 1 },
     });
     throw err;
@@ -457,7 +458,7 @@ async function processAnchorJob(job: Job<AnchorPassportJob>): Promise<void> {
     if (blockchainLog) {
       await updateBlockchainTransaction(blockchainLog.id, {
         status: 'failed',
-        failureReason: err instanceof Error ? err.message : String(err),
+        failureReason: failureReasonOf(err),
       });
     }
     await recordAuditEvent({
@@ -469,7 +470,7 @@ async function processAnchorJob(job: Job<AnchorPassportJob>): Promise<void> {
       resourceType: 'passport',
       resourceId: passportId,
       status: 'failed',
-      failureReason: err instanceof Error ? err.message : String(err),
+      failureReason: failureReasonOf(err),
       metadata: {
         certificateHash: dataHash,
         previousHash,

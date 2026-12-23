@@ -28,6 +28,7 @@ import {
   ORDER_PROBLEM_WINDOW_HOURS,
 } from '@trace/core';
 import { SEED_TAG } from '@trace/core/constants/demo-catalogue';
+import { type DbTx } from '../../lib/passport-record.js';
 
 /** Lots a seller can still edit: on sale, fully ordered, or expired with stock (D1, D3). */
 const EDITABLE_LOT_STATUSES = ['active', 'reserved', 'expired'];
@@ -56,6 +57,11 @@ function browseConditions(curatedOnly: boolean): SQL[] {
   return conditions;
 }
 
+/** Text to look for as typed: % and _ are ordinary characters, not wildcards. */
+function escapeLike(text: string): string {
+  return text.replace(/[\\%_]/g, '\\$&');
+}
+
 // ─── Listing: Create ─────────────────────────────────────────────────────────
 
 export async function createListing(
@@ -63,82 +69,87 @@ export async function createListing(
   sellerId: string,
   organisationId: string,
 ): Promise<Listing> {
-  // Verify passport exists and belongs to seller's org
-  const passport = await db.query.materialPassports.findFirst({
-    where: eq(materialPassports.id, input.passportId),
-  });
+  return db.transaction(async (tx) => {
+    // Lock the material: two requests to list it queue here, and an edit to
+    // it can't land in between.
+    const [passport] = await tx
+      .select()
+      .from(materialPassports)
+      .where(eq(materialPassports.id, input.passportId))
+      .for('update');
 
-  if (!passport) throw new NotFoundError('Passport', input.passportId);
-  if (passport.organisationId !== organisationId) {
-    throw new ForbiddenError('Passport does not belong to your organisation');
-  }
-  if (
-    passport.status === 'listed' ||
-    passport.status === 'reserved' ||
-    passport.status === 'sold'
-  ) {
-    throw new ConflictError('Passport is already listed or sold');
-  }
-  if (passport.status === 'decommissioned') {
-    throw new ConflictError('Decommissioned materials cannot be listed');
-  }
-  // A material must have at least one photo before it can be listed for sale.
-  const photos = (passport.conditionPhotos ?? []) as string[];
-  if (photos.length === 0) {
-    throw new ConflictError(
-      'At least one material photo is required before listing this material.',
-    );
-  }
+    if (!passport) throw new NotFoundError('Passport', input.passportId);
+    if (passport.organisationId !== organisationId) {
+      throw new ForbiddenError('Passport does not belong to your organisation');
+    }
+    if (['listed', 'reserved', 'sold'].includes(passport.status)) {
+      throw new ConflictError('Passport is already listed or sold');
+    }
+    if (passport.status === 'decommissioned') {
+      throw new ConflictError('Decommissioned materials cannot be listed');
+    }
+    if (passport.status !== 'active') {
+      throw new ConflictError(`A material that is ${passport.status} cannot be listed`);
+    }
+    // A material must have at least one photo before it can be listed for sale.
+    const photos = (passport.conditionPhotos ?? []) as string[];
+    if (photos.length === 0) {
+      throw new ConflictError(
+        'At least one material photo is required before listing this material.',
+      );
+    }
 
-  const [listing] = await db
-    .insert(listings)
-    .values({
+    const [listing] = await tx
+      .insert(listings)
+      .values({
+        passportId: input.passportId,
+        organisationId,
+        sellerId,
+        pricePence: input.pricePence,
+        currency: input.currency,
+        quantity: input.quantity,
+        quantityAvailable: input.quantity,
+        minOrderQuantity: input.minOrderQuantity,
+        shippingOptions: input.shippingOptions as Array<{
+          method: string;
+          deliveryRadiusMiles?: number;
+          deliveryCostPence?: number;
+          notes?: string;
+        }>,
+        status: 'active',
+        expiresAt: input.expiresAt ?? null,
+      })
+      .returning();
+
+    if (!listing) throw new Error('Failed to insert listing');
+
+    // Update passport status to listed
+    await tx
+      .update(materialPassports)
+      .set({ status: 'listed', updatedAt: new Date() })
+      .where(eq(materialPassports.id, input.passportId));
+
+    // EPCIS event
+    await tx.insert(passportEvents).values({
       passportId: input.passportId,
-      organisationId,
-      sellerId,
-      pricePence: input.pricePence,
-      currency: input.currency,
-      quantity: input.quantity,
-      quantityAvailable: input.quantity,
-      minOrderQuantity: input.minOrderQuantity,
-      shippingOptions: input.shippingOptions as Array<{
-        method: string;
-        deliveryRadiusMiles?: number;
-        deliveryCostPence?: number;
-        notes?: string;
-      }>,
-      status: 'active',
-      expiresAt: input.expiresAt ?? null,
-    })
-    .returning();
+      eventType: 'ObjectEvent',
+      eventData: {
+        action: 'OBSERVE',
+        bizStep: 'urn:epcglobal:cbv:bizstep:offering_for_sale',
+        disposition: 'urn:epcglobal:cbv:disp:sellable_accessible',
+        listingId: listing.id,
+      },
+      actorId: sellerId,
+    });
 
-  if (!listing) throw new Error('Failed to insert listing');
-
-  // Update passport status to listed
-  await db
-    .update(materialPassports)
-    .set({ status: 'listed', updatedAt: new Date() })
-    .where(eq(materialPassports.id, input.passportId));
-
-  // EPCIS event
-  await db.insert(passportEvents).values({
-    passportId: input.passportId,
-    eventType: 'ObjectEvent',
-    eventData: {
-      action: 'OBSERVE',
-      bizStep: 'urn:epcglobal:cbv:bizstep:offering_for_sale',
-      disposition: 'urn:epcglobal:cbv:disp:sellable_accessible',
-      listingId: listing.id,
-    },
-    actorId: sellerId,
+    return listing;
   });
-
-  return listing;
 }
 
 // ─── Listing: Read ───────────────────────────────────────────────────────────
 
-export interface ListingWithPassport extends Listing {
+/** A listing as anyone may read it: the organisation selling, not the account. */
+export interface ListingWithPassport extends Omit<Listing, 'sellerId'> {
   passport: {
     productName: string;
     categoryL1: string;
@@ -200,6 +211,8 @@ export async function getListingById(
 ): Promise<ListingWithPassport> {
   const listing = await db.query.listings.findFirst({
     where: eq(listings.id, listingId),
+    // Public: the organisation selling, not the account.
+    columns: { sellerId: false },
     with: {
       passport: {
         columns: {
@@ -252,7 +265,7 @@ export async function searchListings(
     conditions.push(eq(materialPassports.conditionGrade, query.conditionGrade));
   if (query.hubSlug) conditions.push(eq(organisations.slug, query.hubSlug));
   if (query.q) {
-    const pattern = `%${query.q}%`;
+    const pattern = `%${escapeLike(query.q)}%`;
     conditions.push(
       or(
         ilike(materialPassports.productName, pattern),
@@ -271,7 +284,10 @@ export async function searchListings(
     carbonSavingsVsNew: materialPassports.carbonSavingsVsNew,
   } as const;
   const sortCol = sortColMap[query.sortBy] ?? listings.createdAt;
-  const orderFn = query.sortOrder === 'asc' ? asc : desc;
+  // A lot with no figure (no carbon saving stated) comes last either way, and
+  // the id settles ties, so a lot never appears on two pages or on none.
+  const direction = query.sortOrder === 'asc' ? sql`asc` : sql`desc`;
+  const orderBy = [sql`${sortCol} ${direction} nulls last`, asc(listings.id)];
 
   const baseQuery = db
     .select({
@@ -279,7 +295,6 @@ export async function searchListings(
       id: listings.id,
       passportId: listings.passportId,
       organisationId: listings.organisationId,
-      sellerId: listings.sellerId,
       pricePence: listings.pricePence,
       currency: listings.currency,
       quantity: listings.quantity,
@@ -310,7 +325,11 @@ export async function searchListings(
     .innerJoin(organisations, eq(listings.organisationId, organisations.id));
 
   const [rows, countResult] = await Promise.all([
-    baseQuery.where(where).orderBy(orderFn(sortCol)).limit(query.limit).offset(offset),
+    baseQuery
+      .where(where)
+      .orderBy(...orderBy)
+      .limit(query.limit)
+      .offset(offset),
     db
       .select({ count: sql<number>`cast(count(*) as int)` })
       .from(listings)
@@ -323,7 +342,6 @@ export async function searchListings(
     id: row.id,
     passportId: row.passportId,
     organisationId: row.organisationId,
-    sellerId: row.sellerId,
     pricePence: row.pricePence,
     currency: row.currency,
     quantity: row.quantity,
@@ -444,8 +462,6 @@ export async function listHubListings(organisationId: string): Promise<ListingWi
 }
 
 // ─── A lot's status ──────────────────────────────────────────────────────────
-
-type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /**
  * A lot's status follows from its stock and its open orders, and nothing else:
@@ -647,47 +663,52 @@ export async function updateListing(
 }
 
 export async function cancelListing(listingId: string, organisationId: string): Promise<Listing> {
-  const listing = await db.query.listings.findFirst({
-    where: eq(listings.id, listingId),
+  return db.transaction(async (tx) => {
+    // The same row lock an order takes: whichever comes second sees the other.
+    const [listing] = await tx
+      .select()
+      .from(listings)
+      .where(eq(listings.id, listingId))
+      .for('update');
+
+    if (!listing) throw new NotFoundError('Listing', listingId);
+    if (listing.organisationId !== organisationId) {
+      throw new ForbiddenError('Listing does not belong to your organisation');
+    }
+    if (!['active', 'reserved'].includes(listing.status)) {
+      throw new ConflictError(`Cannot cancel listing with status '${listing.status}'`);
+    }
+    const [open] = await tx
+      .select({ count: sql<number>`cast(count(*) as int)` })
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.listingId, listingId),
+          inArray(transactions.status, [...OPEN_TRANSACTION_STATUSES]),
+        ),
+      );
+    if ((open?.count ?? 0) > 0) {
+      throw new ConflictError(
+        `This listing has ${open!.count} open order(s); accept, reject or cancel them first`,
+      );
+    }
+
+    const [cancelled] = await tx
+      .update(listings)
+      .set({ status: 'cancelled' })
+      .where(eq(listings.id, listingId))
+      .returning();
+
+    if (!cancelled) throw new Error('Cancel failed');
+
+    // Revert passport status to active
+    await tx
+      .update(materialPassports)
+      .set({ status: 'active', updatedAt: new Date() })
+      .where(eq(materialPassports.id, listing.passportId));
+
+    return cancelled;
   });
-
-  if (!listing) throw new NotFoundError('Listing', listingId);
-  if (listing.organisationId !== organisationId) {
-    throw new ForbiddenError('Listing does not belong to your organisation');
-  }
-  if (!['active', 'reserved'].includes(listing.status)) {
-    throw new ConflictError(`Cannot cancel listing with status '${listing.status}'`);
-  }
-  const [open] = await db
-    .select({ count: sql<number>`cast(count(*) as int)` })
-    .from(transactions)
-    .where(
-      and(
-        eq(transactions.listingId, listingId),
-        inArray(transactions.status, [...OPEN_TRANSACTION_STATUSES]),
-      ),
-    );
-  if ((open?.count ?? 0) > 0) {
-    throw new ConflictError(
-      `This listing has ${open!.count} open order(s); accept, reject or cancel them first`,
-    );
-  }
-
-  const [cancelled] = await db
-    .update(listings)
-    .set({ status: 'cancelled' })
-    .where(eq(listings.id, listingId))
-    .returning();
-
-  if (!cancelled) throw new Error('Cancel failed');
-
-  // Revert passport status to active
-  await db
-    .update(materialPassports)
-    .set({ status: 'active', updatedAt: new Date() })
-    .where(eq(materialPassports.id, listing.passportId));
-
-  return cancelled;
 }
 
 // ─── Who is looking at an order ──────────────────────────────────────────────

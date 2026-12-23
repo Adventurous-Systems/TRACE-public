@@ -560,6 +560,18 @@ async function main() {
           keep!.quantityAvailable !== product.listing.quantity ||
           keep!.minOrderQuantity !== (product.listing.minOrderQuantity ?? 1);
 
+        // Duplicates first: a passport can have only one live listing (0016).
+        for (const extra of extras) {
+          if (extra.status === 'cancelled') continue;
+          duplicatesCancelled += 1;
+          if (!dryRun) {
+            await db
+              .update(schema.listings)
+              .set({ status: 'cancelled' })
+              .where(eq(schema.listings.id, extra.id));
+          }
+        }
+
         if (needsFix) {
           listingFixes += 1;
           if (!dryRun) {
@@ -575,17 +587,6 @@ async function main() {
                 minOrderQuantity: product.listing.minOrderQuantity ?? 1,
               })
               .where(eq(schema.listings.id, keep!.id));
-          }
-        }
-
-        for (const extra of extras) {
-          if (extra.status === 'cancelled') continue;
-          duplicatesCancelled += 1;
-          if (!dryRun) {
-            await db
-              .update(schema.listings)
-              .set({ status: 'cancelled' })
-              .where(eq(schema.listings.id, extra.id));
           }
         }
       }
