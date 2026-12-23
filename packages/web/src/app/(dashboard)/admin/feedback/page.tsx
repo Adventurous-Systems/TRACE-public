@@ -10,6 +10,18 @@ import { canViewFeedback } from '@/lib/auth';
 import { useSession } from '@/lib/session';
 import { getErrorMessage } from '@/lib/api-errors';
 import { formatDateTime } from '@/lib/format';
+import { safeHref } from '@/lib/safe-href';
+
+/** The visitor supplied this URL: link it only when it is safe to follow. */
+function PageLink({ url }: { url: string }) {
+  const href = safeHref(url);
+  if (!href) return <span>{url}</span>;
+  return (
+    <a href={href} className="hover:underline" target="_blank" rel="noopener noreferrer">
+      {url}
+    </a>
+  );
+}
 
 const CATEGORY_LABELS: Record<string, string> = {
   bug: 'Bug',
@@ -122,15 +134,7 @@ export default function AdminFeedbackPage() {
                     <p className="text-sm text-gray-700">{item.message}</p>
                     {item.pageUrl && (
                       <p className="text-xs text-gray-400 truncate">
-                        Page:{' '}
-                        <a
-                          href={item.pageUrl}
-                          className="hover:underline"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          {item.pageUrl}
-                        </a>
+                        Page: <PageLink url={item.pageUrl} />
                       </p>
                     )}
                   </div>

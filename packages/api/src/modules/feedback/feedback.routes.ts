@@ -3,11 +3,25 @@ import type { FastifyInstance } from 'fastify';
 import { authenticate, authorize, optionalUser } from '../../middleware/auth.js';
 import { submitFeedback, listFeedback } from './feedback.service.js';
 
+// The page the visitor was on. Admins see it as a link, so only http(s) is
+// accepted: z.string().url() alone lets `javascript:` through.
+const PageUrlSchema = z
+  .string()
+  .max(2048)
+  .refine((value) => {
+    try {
+      const { protocol } = new URL(value);
+      return protocol === 'http:' || protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }, 'Must be an http or https URL');
+
 const SubmitFeedbackSchema = z.object({
   rating: z.number().int().min(1).max(5),
   category: z.enum(['bug', 'ux', 'feature', 'general']),
   message: z.string().min(1).max(2000),
-  pageUrl: z.string().url().optional(),
+  pageUrl: PageUrlSchema.optional(),
 });
 
 export async function feedbackRoutes(app: FastifyInstance): Promise<void> {
