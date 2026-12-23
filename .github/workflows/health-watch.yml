@@ -1,8 +1,8 @@
 name: Health watch (public demo)
 
-# Daily check of the demo host's backups and disk space. Root timers on the
-# host write a small status file (ops/write_status.sh, hourly and after each
-# nightly dump); this job only reads it. When something is wrong the run
+# Daily check of the demo host's backups, nightly stock top-up and disk space.
+# Root timers on the host write a small status file (ops/write_status.sh,
+# hourly and after each nightly dump); this job only reads it. When something is wrong the run
 # fails, and GitHub emails the failure: there is no other alerting channel
 # (owner, 2026-10-21: email only, no external service).
 on:
@@ -19,7 +19,7 @@ concurrency:
 jobs:
   watch:
     if: github.event_name == 'workflow_dispatch' || vars.TRACE_DEMO_LIVE == 'true'
-    name: Backups and disk on the demo host
+    name: Backups, top-up and disk on the demo host
     # The demo host's own runner, because the status file is on that host. The
     # job runs no PR-triggered or untrusted input, checks out no code, uses no
     # action, and only reads one world-readable file as the runner's
@@ -61,6 +61,7 @@ jobs:
           for key, what, timer in [
               ('lastDbDump', 'database dump', 'trace-demo-backup-db.timer'),
               ('lastObjectSnapshot', 'stored-files snapshot', 'trace-demo-backup-objects.timer'),
+              ('lastTopUp', 'successful stock top-up', 'trace-demo-replenish.service'),
           ]:
               age = age_hours(key)
               if age is None:
@@ -76,5 +77,5 @@ jobs:
               for problem in problems:
                   print(f'::error::{problem}')
               sys.exit(1)
-          print('Backups are current and the disk has room.')
+          print('Backups and the top-up are current, and the disk has room.')
           PY

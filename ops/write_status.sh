@@ -9,14 +9,16 @@ set -euo pipefail
 # Usage:
 #   ops/write_status.sh <db-backup-dir> <objects-backup-dir> <data-dir> <status-file>
 #
-# Fields: generatedAt, lastDbDump and lastObjectSnapshot (ISO 8601 UTC, or
-# null when there is none), diskFreePercent and diskFreeBytes (the filesystem
-# holding <data-dir>).
+# Fields: generatedAt, lastDbDump, lastObjectSnapshot and lastTopUp (the last
+# catalogue top-up that worked; deploy/run-replenish.sh touches the marker),
+# all ISO 8601 UTC or null when there is none; diskFreePercent and
+# diskFreeBytes (the filesystem holding <data-dir>).
 
 DB_DIR="${1:-}"
 OBJECTS_DIR="${2:-}"
 DATA_DIR="${3:-}"
 STATUS_FILE="${4:-}"
+TOP_UP_MARKER="${TRACE_TOP_UP_MARKER:-/var/lib/trace-demo/state/last-top-up}"
 
 usage() {
   echo "Usage: $0 <db-backup-dir> <objects-backup-dir> <data-dir> <status-file>" >&2
@@ -30,7 +32,7 @@ usage() {
 # backup_objects.sh builds a snapshot under a .partial name and renames it.
 newest() {
   local dir="$1" pattern="$2" epoch
-  epoch="$(find "$dir" -maxdepth 1 -name "$pattern" ! -name '*.partial' -printf '%T@\n' 2>/dev/null \
+  epoch="$({ find "$dir" -maxdepth 1 -name "$pattern" ! -name '*.partial' -printf '%T@\n' 2>/dev/null || true; } \
     | sort -n | tail -n 1)"
   if [[ -n "$epoch" ]]; then
     printf '"%s"' "$(date -u -d "@${epoch%.*}" +%Y-%m-%dT%H:%M:%SZ)"
@@ -45,10 +47,11 @@ read -r size avail < <(df -P -B1 "$DATA_DIR" | awk 'NR == 2 {print $2, $4}')
 
 tmp="$(mktemp "$STATUS_FILE.XXXXXX")"
 trap 'rm -f -- "$tmp"' EXIT
-printf '{"generatedAt":"%s","lastDbDump":%s,"lastObjectSnapshot":%s,"diskFreePercent":%d,"diskFreeBytes":%d}\n' \
+printf '{"generatedAt":"%s","lastDbDump":%s,"lastObjectSnapshot":%s,"lastTopUp":%s,"diskFreePercent":%d,"diskFreeBytes":%d}\n' \
   "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   "$(newest "$DB_DIR" '*.dump')" \
   "$(newest "$OBJECTS_DIR" 'objects-*')" \
+  "$(newest "$(dirname -- "$TOP_UP_MARKER")" "$(basename -- "$TOP_UP_MARKER")")" \
   "$((avail * 100 / size))" \
   "$avail" >"$tmp"
 chmod 644 "$tmp"
