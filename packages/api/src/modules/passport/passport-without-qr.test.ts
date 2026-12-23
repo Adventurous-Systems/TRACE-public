@@ -4,10 +4,11 @@
  * way for its seller to finish it.
  */
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import type * as identifiers from '../../lib/passport-identifiers.js';
 import { createTestApp, getAuthHeader, getTestPersona, type TestApp } from '../../test-utils.js';
 
 vi.mock('../../lib/passport-identifiers.js', async (original) => ({
-  ...(await original<typeof import('../../lib/passport-identifiers.js')>()),
+  ...(await original<typeof identifiers>()),
   issuePassportIdentifiers: vi.fn().mockRejectedValue(new Error('no space left on device')),
 }));
 
