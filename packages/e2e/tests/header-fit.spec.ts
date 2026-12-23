@@ -26,6 +26,16 @@ for (const role of ROLES) {
         await page.goto('/dashboard');
         await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
 
+        // The links move over once the logo has loaded: measure after that.
+        await expect
+          .poll(() =>
+            page
+              .locator('header img')
+              .first()
+              .evaluate((img: HTMLImageElement) => img.naturalWidth),
+          )
+          .toBeGreaterThan(0);
+
         const nav = await visibleBox(page, 'header nav');
         const right = await visibleBox(page, 'header > div > div:last-child');
         const logo = await visibleBox(page, 'header a[aria-label="TRACE home"]');
