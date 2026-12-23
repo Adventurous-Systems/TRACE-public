@@ -17,10 +17,14 @@ export function databaseErrorCode(error: unknown): string | null {
   return null;
 }
 
-/** What may be stored or shown about a failure: never a query or its values. */
+/**
+ * What may be stored or shown about a failure: never a query or its values, nor
+ * the address of a node or fee payer, which can carry an access token.
+ */
 export function failureReasonOf(error: unknown): string {
   if (isDatabaseError(error)) return `Database error ${databaseErrorCode(error) ?? ''}`.trim();
-  return error instanceof Error ? error.message : String(error);
+  const message = error instanceof Error ? error.message : String(error);
+  return message.replace(/\b(?:https?|wss?):\/\/[^\s"'<>]+/gi, '[address]');
 }
 
 /** Drizzle's wrapper, whatever caused it (a refused connection has no SQLSTATE). */

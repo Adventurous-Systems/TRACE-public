@@ -15,3 +15,10 @@ it('a stored failure reason never holds the query or its values', () => {
   );
   expect(failureReasonOf(new Error('Chain unavailable'))).toBe('Chain unavailable');
 });
+
+it("a stored failure reason never holds a node's or fee payer's address", () => {
+  const error = new Error(
+    'Request failed: {"url":"https://node.example/v1?key=s3cret"} (HTTP 502)',
+  );
+  expect(failureReasonOf(error)).toBe('Request failed: {"url":"[address]"} (HTTP 502)');
+});
